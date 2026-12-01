@@ -213,13 +213,20 @@ export function useTranslation(initialLocale?: SupportedLocale) {
       }
 
       if (!params) return resolved;
-      return Object.entries(params).reduce(
+      let result = Object.entries(params).reduce(
         (acc, [name, value]) =>
           acc
-            .replace(new RegExp(`\\{${name}\\}`, "g"), String(value))
-            .replace(new RegExp(`\\{\\{${name}\\}\\}`, "g"), String(value)),
+            // Double-brace first so {{count}} is not partially eaten by {count}.
+            .replace(new RegExp(`\\{\\{${name}\\}\\}`, "g"), String(value))
+            .replace(new RegExp(`\\{${name}\\}`, "g"), String(value)),
         resolved,
       );
+      // API / gettext-style strings sometimes use positional {0} for the count.
+      const count = params.count ?? params["0"];
+      if (count !== undefined && /\{0\}/.test(result)) {
+        result = result.replace(/\{0\}/g, String(count));
+      }
+      return result;
     },
     [apiTranslations, languageCode],
   );

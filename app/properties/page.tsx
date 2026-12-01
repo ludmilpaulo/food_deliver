@@ -174,6 +174,8 @@ function PropertiesPageContent() {
   const [locationPermission, setLocationPermission] = useState<LocationPermission>("unknown");
   const [nearYou, setNearYou] = useState<ResolvedLocation | null>(null);
   const [locating, setLocating] = useState(false);
+  /** Nearby returned nothing (or location unavailable) so we show catalog search results. */
+  const [nearbyFallback, setNearbyFallback] = useState(false);
 
   const [countries, setCountries] = useState<LocationCountry[]>([]);
   const [regions, setRegions] = useState<LocationRegion[]>([]);
@@ -327,7 +329,15 @@ function PropertiesPageContent() {
 
     const run = async () => {
       try {
-        let url = `${baseAPI}/api/properties/search/?${queryString}`;
+        if (discoveryMode === "nearby" && locationPermission === "unknown") {
+          return;
+        }
+
+        const searchUrl = `${baseAPI}/api/properties/search/?${queryString}`;
+        let usedFallback = false;
+        let items: Property[] = [];
+        let count = 0;
+
         if (discoveryMode === "nearby" && coords) {
           const nearby = new URLSearchParams();
           nearby.set("latitude", String(coords.latitude));
@@ -335,27 +345,37 @@ function PropertiesPageContent() {
           if (purpose) nearby.set("purpose", purpose);
           nearby.set("page", String(page));
           nearby.set("page_size", "12");
-          url = `${baseAPI}/api/properties/nearby/?${nearby.toString()}`;
-        } else if (discoveryMode === "nearby" && locationPermission === "unknown") {
-          return;
-        } else if (discoveryMode === "nearby" && !coords) {
-          if (!cancelled) {
-            setProperties([]);
-            setTotal(0);
+          const nearbyRes = await fetch(
+            `${baseAPI}/api/properties/nearby/?${nearby.toString()}`,
+          );
+          const nearbyData: unknown = await nearbyRes.json().catch(() => null);
+          if (cancelled) return;
+          ({ items, count } = unwrapResults(nearbyData));
+          if (items.length === 0) {
+            usedFallback = true;
+            const searchRes = await fetch(searchUrl);
+            const searchData: unknown = await searchRes.json().catch(() => null);
+            if (cancelled) return;
+            ({ items, count } = unwrapResults(searchData));
           }
-          return;
+        } else {
+          // Search mode, or nearby without coords after permission settled.
+          usedFallback = discoveryMode === "nearby";
+          const searchRes = await fetch(searchUrl);
+          const searchData: unknown = await searchRes.json().catch(() => null);
+          if (cancelled) return;
+          ({ items, count } = unwrapResults(searchData));
         }
 
-        const res = await fetch(url);
-        const data: unknown = await res.json().catch(() => null);
         if (cancelled) return;
-        const { items, count } = unwrapResults(data);
+        setNearbyFallback(usedFallback && items.length > 0);
         setProperties(items);
         setTotal(count);
       } catch {
         if (!cancelled) {
           setProperties([]);
           setTotal(0);
+          setNearbyFallback(false);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -395,11 +415,13 @@ function PropertiesPageContent() {
 
   const switchToSearch = () => {
     setDiscoveryMode("search");
+    setNearbyFallback(false);
     setPage(1);
   };
 
   const switchToNearby = async () => {
     setDiscoveryMode("nearby");
+    setNearbyFallback(false);
     setPage(1);
     await requestLocation();
   };
@@ -851,35 +873,51 @@ function PropertiesPageContent() {
       </div>
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        {showLocationFallback ? (
-          <div className="mb-6 rounded-2xl border border-dashed border-violet-300 bg-violet-50 px-6 py-10 text-center">
-            <MdMyLocation size={40} className="mx-auto text-violet-700" />
-            <p className="mt-3 text-lg font-semibold text-slate-900">
-              {t("locationNeeded", "Enable location to see homes near you")}
-            </p>
-            <p className="mt-1 text-sm text-slate-600">
-              {locationPermission === "unavailable"
-                ? t("locationUnavailable", "Location is not available in this browser.")
-                : t(
-                    "locationPermissionDenied",
-                    "Location permission was denied. Enable it in your browser, or search by country and city.",
-                  )}
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => void switchToNearby()}
-                className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
-              >
-                {t("enableLocation", "Enable location")}
-              </button>
-              <button
-                type="button"
-                onClick={switchToSearch}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800"
-              >
-                {t("searchManually", "Search manually")}
-              </button>
+        {showLocationFallback || nearbyFallback ? (
+          <div className="mb-6 rounded-2xl border border-dashed border-violet-300 bg-violet-50 px-6 py-6 text-center sm:text-left">
+            <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+              <MdMyLocation size={32} className="shrink-0 text-violet-700" />
+              <div className="min-w-0 flex-1">
+                <p className="text-base font-semibold text-slate-900">
+                  {showLocationFallback
+                    ? t("locationNeeded", "Enable location to see homes near you")
+                    : t(
+                        "nearbyEmptyShowingAll",
+                        "No listings near you — showing all matching properties",
+                      )}
+                </p>
+                <p className="mt-1 text-sm text-slate-600">
+                  {showLocationFallback
+                    ? locationPermission === "unavailable"
+                      ? t("locationUnavailable", "Location is not available in this browser.")
+                      : t(
+                          "locationPermissionDenied",
+                          "Location permission was denied. Enable it in your browser, or browse the catalog below.",
+                        )
+                    : t(
+                        "nearbyEmptyHint",
+                        "Try another purpose tab, or search by country and city.",
+                      )}
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-3 sm:justify-start">
+                  {showLocationFallback ? (
+                    <button
+                      type="button"
+                      onClick={() => void switchToNearby()}
+                      className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
+                    >
+                      {t("enableLocation", "Enable location")}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={switchToSearch}
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800"
+                  >
+                    {t("searchManually", "Search manually")}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         ) : null}
@@ -890,10 +928,7 @@ function PropertiesPageContent() {
               ? t("loadingProperties", "Loading properties...")
               : total === 1
                 ? t("onePropertyFound", "1 property")
-                : t("propertiesFound", "{{count}} properties").replace(
-                    "{{count}}",
-                    String(total),
-                  )}
+                : t("propertiesFound", "{count} properties", { count: total, 0: total })}
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -975,7 +1010,7 @@ function PropertiesPageContent() {
                 </div>
               </section>
             ) : null}
-            {showLocationFallback ? null : loading || (discoveryMode === "nearby" && locating && !coords) ? (
+            {loading || (discoveryMode === "nearby" && locating && !coords && locationPermission === "unknown") ? (
               <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <div key={i} className="h-80 animate-pulse rounded-2xl bg-slate-200/70" />

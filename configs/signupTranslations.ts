@@ -34,6 +34,18 @@ export const signupTranslationKeys = [
   'devSignIn',
   'mfaLoginSetupTitle',
   'mfaLoginSetupHint',
+  'verifyYourEmail',
+  'verificationCodeSent',
+  'enterVerificationCode',
+  'verifyAndContinue',
+  'resendCode',
+  'resendCodeIn',
+  'verifyingEmail',
+  'invalidVerificationCode',
+  'phoneRequiredHint',
+  'addressRequiredHint',
+  'invalidEmailFormat',
+  'invalidPhoneFormat',
 ] as const;
 
 export type SignupTranslationKey = (typeof signupTranslationKeys)[number];
@@ -78,6 +90,18 @@ const en: SignupTable = {
   mfaLoginSetupTitle: 'Set up an authenticator app',
   mfaLoginSetupHint:
     'This account needs an authenticator app. Scan the code (or enter the key) in Google Authenticator, Microsoft Authenticator or similar, then type the 6-digit code below.',
+  verifyYourEmail: 'Verify your email',
+  verificationCodeSent: 'We sent a 6-digit code to {email}.',
+  enterVerificationCode: 'Verification code',
+  verifyAndContinue: 'Verify and continue',
+  resendCode: 'Resend code',
+  resendCodeIn: 'Resend in {seconds}s',
+  verifyingEmail: 'Verifying…',
+  invalidVerificationCode: 'That code is invalid or expired.',
+  phoneRequiredHint: 'Include country code, e.g. +244923456789',
+  addressRequiredHint: 'Full street address',
+  invalidEmailFormat: 'Enter a valid email address.',
+  invalidPhoneFormat: 'Enter a valid international phone with country code.',
 };
 
 const pt: SignupTable = {
@@ -119,6 +143,18 @@ const pt: SignupTable = {
   mfaLoginSetupTitle: 'Configure uma aplicação de autenticação',
   mfaLoginSetupHint:
     'Esta conta precisa de uma aplicação de autenticação. Leia o código (ou introduza a chave) no Google Authenticator, Microsoft Authenticator ou semelhante e escreva abaixo o código de 6 dígitos.',
+  verifyYourEmail: 'Verifique o seu email',
+  verificationCodeSent: 'Enviámos um código de 6 dígitos para {email}.',
+  enterVerificationCode: 'Código de verificação',
+  verifyAndContinue: 'Verificar e continuar',
+  resendCode: 'Reenviar código',
+  resendCodeIn: 'Reenviar em {seconds}s',
+  verifyingEmail: 'A verificar…',
+  invalidVerificationCode: 'Código inválido ou expirado.',
+  phoneRequiredHint: 'Inclua o indicativo, ex. +244923456789',
+  addressRequiredHint: 'Morada completa',
+  invalidEmailFormat: 'Introduza um email válido.',
+  invalidPhoneFormat: 'Introduza um telefone internacional com indicativo.',
 };
 
 const fr: SignupTable = {
@@ -160,6 +196,18 @@ const fr: SignupTable = {
   mfaLoginSetupTitle: "Configurez une application d'authentification",
   mfaLoginSetupHint:
     "Ce compte nécessite une application d'authentification. Scannez le code (ou saisissez la clé) dans Google Authenticator, Microsoft Authenticator ou une application similaire, puis saisissez le code à 6 chiffres ci-dessous.",
+  verifyYourEmail: 'Vérifiez votre e-mail',
+  verificationCodeSent: 'Nous avons envoyé un code à 6 chiffres à {email}.',
+  enterVerificationCode: 'Code de vérification',
+  verifyAndContinue: 'Vérifier et continuer',
+  resendCode: 'Renvoyer le code',
+  resendCodeIn: 'Renvoyer dans {seconds}s',
+  verifyingEmail: 'Vérification…',
+  invalidVerificationCode: 'Code invalide ou expiré.',
+  phoneRequiredHint: 'Incluez l’indicatif, ex. +244923456789',
+  addressRequiredHint: 'Adresse complète',
+  invalidEmailFormat: 'Entrez une adresse e-mail valide.',
+  invalidPhoneFormat: 'Entrez un numéro international avec indicatif.',
 };
 
 const es: SignupTable = {
@@ -201,6 +249,18 @@ const es: SignupTable = {
   mfaLoginSetupTitle: 'Configura una aplicación de autenticación',
   mfaLoginSetupHint:
     'Esta cuenta necesita una aplicación de autenticación. Escanea el código (o introduce la clave) en Google Authenticator, Microsoft Authenticator o similar y escribe abajo el código de 6 dígitos.',
+  verifyYourEmail: 'Verifica tu correo',
+  verificationCodeSent: 'Enviamos un código de 6 dígitos a {email}.',
+  enterVerificationCode: 'Código de verificación',
+  verifyAndContinue: 'Verificar y continuar',
+  resendCode: 'Reenviar código',
+  resendCodeIn: 'Reenviar en {seconds}s',
+  verifyingEmail: 'Verificando…',
+  invalidVerificationCode: 'Código inválido o caducado.',
+  phoneRequiredHint: 'Incluye el código de país, p. ej. +244923456789',
+  addressRequiredHint: 'Dirección completa',
+  invalidEmailFormat: 'Introduce un correo válido.',
+  invalidPhoneFormat: 'Introduce un teléfono internacional con código de país.',
 };
 
 const tables: Record<SupportedLocale, SignupTable> = { en, pt, fr, es };

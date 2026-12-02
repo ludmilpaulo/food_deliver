@@ -129,22 +129,103 @@ export const loginUserService = async (username: string, password: string, mfaCo
   };
 };
 
+/** Accept unicode/IDN emails that HTML5 type=email would reject. */
+export function isValidSignupEmail(value: string): boolean {
+  const email = value.trim();
+  if (!email || email.length > 254) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email);
+}
+
+/** E.164-style international phone (+ and 8–15 digits). */
+export function isValidInternationalPhone(value: string): boolean {
+  const phone = value.replace(/[\s\-().]/g, "");
+  return /^\+[1-9]\d{7,14}$/.test(phone);
+}
+
+export function normalizeEmailForApi(value: string): string {
+  const email = value.trim();
+  const at = email.lastIndexOf("@");
+  if (at < 0) return email.toLowerCase();
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  try {
+    // Browser IDNA: unicode domains become punycode hostnames.
+    const host = new URL(`http://${domain}`).hostname;
+    return `${local}@${host}`.toLowerCase();
+  } catch {
+    return email.toLowerCase();
+  }
+}
+
+export type EmailOtpSendResult = {
+  sent?: boolean;
+  verified?: boolean;
+  email?: string;
+  expires_in?: number;
+  resend_in?: number;
+  debug_code?: string;
+  detail?: string;
+  retry_in?: number;
+};
+
+export async function sendEmailOtp(accessToken: string): Promise<EmailOtpSendResult> {
+  const response = await fetch(`${baseAPI}/api/auth/email/send-otp/`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await response.json().catch(() => ({}))) as EmailOtpSendResult;
+  if (!response.ok && response.status !== 429) {
+    throw new Error(String(data.detail || "Could not send verification email."));
+  }
+  if (response.status === 429) {
+    return { ...data, sent: false, retry_in: data.retry_in ?? data.resend_in };
+  }
+  return data;
+}
+
+export async function verifyEmailOtp(accessToken: string, code: string): Promise<{ verified: boolean; email?: string }> {
+  const response = await fetch(`${baseAPI}/api/auth/email/verify-otp/`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ code }),
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    verified?: boolean;
+    email?: string;
+    detail?: string;
+    attempts_left?: number;
+  };
+  if (!response.ok) {
+    const suffix = data.attempts_left != null ? ` (${data.attempts_left} left)` : "";
+    throw new Error(String(data.detail || "Invalid code.") + suffix);
+  }
+  return { verified: Boolean(data.verified), email: data.email };
+}
+
 export const signup = async (role: SignupRole, signupData: SignupData) => {
   const url = role === "client" ? `${baseAPI}/customer/signup/` : `${baseAPI}/store/fornecedor/`;
+  const email = normalizeEmailForApi(signupData.email);
 
   let body: FormData | string | null = null;
 
   if (role === "client") {
     body = JSON.stringify({
       username: signupData.username,
-      email: signupData.email,
+      email,
       password: signupData.password,
       password2: signupData.password,  // Ensure this field is included
     });
   } else if (role === "store") {
     const formData = new FormData();
     formData.append("username", signupData.username);
-    formData.append("email", signupData.email);
+    formData.append("email", email);
     formData.append("password", signupData.password);
     if (signupData.name) formData.append("name", signupData.name);
     if (signupData.phone) formData.append("phone", signupData.phone);
@@ -175,6 +256,10 @@ export const signup = async (role: SignupRole, signupData: SignupData) => {
     data: data as {
       message?: string;
       status?: string;
+      access?: string;
+      token?: string;
+      needs_email_verification?: boolean;
+      email_verification?: EmailOtpSendResult;
       business_profile?: {
         id: number;
         businessName: string;

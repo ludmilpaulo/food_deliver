@@ -23,7 +23,13 @@ import {
   User,
 } from "lucide-react";
 import logo from "@/assets/azul.png";
-import { signup } from "@/services/authService";
+import {
+  isValidInternationalPhone,
+  isValidSignupEmail,
+  sendEmailOtp,
+  signup,
+  verifyEmailOtp,
+} from "@/services/authService";
 import { SupportedLocale, supportedLocales } from "@/configs/translations";
 import { initLanguage } from "@/configs/i18n";
 import { useAppDispatch } from "@/redux/store";
@@ -128,6 +134,14 @@ function SignupScreen() {
   const [businessCategories, setBusinessCategories] = useState<BusinessCategory[]>([]);
   const [formError, setFormError] = useState("");
   const [formSuccess, setFormSuccess] = useState("");
+  const [verifyStep, setVerifyStep] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpEmailMask, setOtpEmailMask] = useState("");
+  const [otpAccessToken, setOtpAccessToken] = useState("");
+  const [otpResendIn, setOtpResendIn] = useState(0);
+  const [otpDebugCode, setOtpDebugCode] = useState("");
+  const [postVerifyRoute, setPostVerifyRoute] = useState("/HomeScreen");
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
 
   const strength = passwordScore(signupData.password);
   const strengthLabels = [
@@ -155,6 +169,12 @@ function SignupScreen() {
   useEffect(() => {
     analytics.trackPageView("Signup Page");
   }, []);
+
+  useEffect(() => {
+    if (otpResendIn <= 0) return undefined;
+    const timer = window.setTimeout(() => setOtpResendIn((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [otpResendIn]);
 
   useEffect(() => {
     const account = searchParams.get("account");
@@ -193,10 +213,67 @@ function SignupScreen() {
     }
   };
 
+  const finishAfterSignup = (loginResult: LoginResult) => {
+    const route =
+      role === "store"
+        ? loginResult.business_profile?.dashboardRoute || "/dashboard/business"
+        : "/HomeScreen";
+    setFormSuccess(t("registerSuccess"));
+    router.push(route);
+  };
+
+  const beginEmailVerification = async (
+    accessToken: string,
+    loginResult: LoginResult,
+    alreadySent?: { email?: string; resend_in?: number; debug_code?: string },
+  ) => {
+    const route =
+      role === "store"
+        ? loginResult.business_profile?.dashboardRoute || "/dashboard/business"
+        : "/HomeScreen";
+    setPostVerifyRoute(route);
+    setOtpAccessToken(accessToken);
+    setVerifyStep(true);
+    setOtpCode("");
+    if (alreadySent?.email) setOtpEmailMask(alreadySent.email);
+    if (alreadySent?.debug_code) setOtpDebugCode(alreadySent.debug_code);
+    setOtpResendIn(alreadySent?.resend_in ?? 60);
+    if (!alreadySent?.email) {
+      try {
+        const sent = await sendEmailOtp(accessToken);
+        if (sent.verified) {
+          finishAfterSignup(loginResult);
+          return;
+        }
+        if (sent.email) setOtpEmailMask(sent.email);
+        if (sent.debug_code) setOtpDebugCode(sent.debug_code);
+        setOtpResendIn(sent.resend_in ?? sent.retry_in ?? 60);
+      } catch (err: unknown) {
+        setFormError(err instanceof Error ? err.message : t("registerFailed"));
+      }
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFormError("");
     setFormSuccess("");
+
+    if (!isValidSignupEmail(signupData.email)) {
+      setFormError(t("invalidEmailFormat"));
+      return;
+    }
+    if (role === "store") {
+      if (!isValidInternationalPhone(signupData.phone)) {
+        setFormError(t("invalidPhoneFormat"));
+        return;
+      }
+      if (signupData.address.trim().length < 5) {
+        setFormError(t("addressRequiredHint"));
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       const { status, data } = await signup(role, signupData);
@@ -213,21 +290,56 @@ function SignupScreen() {
           platform: "web",
         });
 
-        setFormSuccess(t("registerSuccess"));
-        if (role === "store") {
-          router.push(loginResult.business_profile?.dashboardRoute || "/dashboard/business");
-        } else {
-          router.push("/HomeScreen");
+        const access = loginResult.access || loginResult.token;
+        const needsVerify = data.needs_email_verification !== false;
+        if (needsVerify && access) {
+          await beginEmailVerification(access, loginResult, data.email_verification);
+          return;
         }
+        finishAfterSignup(loginResult);
       } else {
         handleErrorResponse(status, data);
       }
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       analytics.trackError("Signup Failed", { role, error: errorMessage });
-      setFormError(t("registerFailed"));
+      setFormError(errorMessage && errorMessage !== "Error" ? errorMessage : t("registerFailed"));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (otpCode.length !== 6 || !otpAccessToken) return;
+    setVerifyingOtp(true);
+    setFormError("");
+    try {
+      await verifyEmailOtp(otpAccessToken, otpCode);
+      setFormSuccess(t("registerSuccess"));
+      router.push(postVerifyRoute);
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : t("invalidVerificationCode"));
+      setOtpCode("");
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpAccessToken || otpResendIn > 0) return;
+    setFormError("");
+    try {
+      const sent = await sendEmailOtp(otpAccessToken);
+      if (sent.verified) {
+        router.push(postVerifyRoute);
+        return;
+      }
+      if (sent.email) setOtpEmailMask(sent.email);
+      if (sent.debug_code) setOtpDebugCode(sent.debug_code);
+      setOtpResendIn(sent.resend_in ?? sent.retry_in ?? 60);
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : t("registerFailed"));
     }
   };
 
@@ -368,6 +480,7 @@ function SignupScreen() {
               </p>
             </div>
 
+            {!verifyStep ? (
             <div className="mb-6 grid grid-cols-2 gap-3" role="radiogroup" aria-label={t("role")}>
               <button
                 type="button"
@@ -407,6 +520,7 @@ function SignupScreen() {
                 </p>
               </button>
             </div>
+            ) : null}
 
             {formError ? (
               <div
@@ -425,7 +539,59 @@ function SignupScreen() {
               </div>
             ) : null}
 
-            {role === "client" ? (
+            {verifyStep ? (
+              <form onSubmit={handleVerifyOtp} className="space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <h3 className="text-base font-semibold text-slate-900">{t("verifyYourEmail")}</h3>
+                  <p className="mt-1.5 text-sm text-slate-500">
+                    {t("verificationCodeSent").replace("{email}", otpEmailMask || signupData.email)}
+                  </p>
+                  {otpDebugCode ? (
+                    <p className="mt-2 text-xs text-amber-700">Dev code: {otpDebugCode}</p>
+                  ) : null}
+                  <Field id="otp" label={t("enterVerificationCode")} required>
+                    <input
+                      id="otp"
+                      name="otp"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      className={`${inputClass} tracking-[0.35em]`}
+                      placeholder="000000"
+                      required
+                    />
+                  </Field>
+                  <button
+                    type="submit"
+                    disabled={verifyingOtp || otpCode.length !== 6}
+                    className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-[15px] font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-70"
+                  >
+                    {verifyingOtp ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {t("verifyingEmail")}
+                      </>
+                    ) : (
+                      t("verifyAndContinue")
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleResendOtp()}
+                    disabled={otpResendIn > 0}
+                    className="mt-3 w-full text-sm font-medium text-blue-700 disabled:text-slate-400"
+                  >
+                    {otpResendIn > 0
+                      ? t("resendCodeIn").replace("{seconds}", String(otpResendIn))
+                      : t("resendCode")}
+                  </button>
+                </div>
+              </form>
+            ) : null}
+
+            {!verifyStep && role === "client" ? (
               <div className="mb-5">
                 <SocialLoginButtons
                   heading={null}
@@ -451,6 +617,7 @@ function SignupScreen() {
               </div>
             ) : null}
 
+            {!verifyStep ? (
             <form onSubmit={handleSubmit} className="space-y-4" noValidate={false}>
               <Field id="username" label={t("username")} required>
                 <div className="relative">
@@ -472,7 +639,8 @@ function SignupScreen() {
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     id="email"
-                    type="email"
+                    type="text"
+                    inputMode="email"
                     name="email"
                     placeholder={t("email")}
                     onChange={handleInputChange}
@@ -572,28 +740,34 @@ function SignupScreen() {
                     />
                   </Field>
 
-                  <Field id="phone" label={t("phone")}>
+                  <Field id="phone" label={t("phone")} required>
                     <div className="relative">
                       <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                       <input
                         id="phone"
                         name="phone"
-                        placeholder={t("phone")}
+                        type="tel"
+                        placeholder={t("phoneRequiredHint")}
                         onChange={handleInputChange}
                         className={iconInputClass}
+                        autoComplete="tel"
+                        required
                       />
                     </div>
                   </Field>
 
-                  <Field id="address" label={t("address")}>
+                  <Field id="address" label={t("address")} required>
                     <div className="relative">
                       <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                       <input
                         id="address"
                         name="address"
-                        placeholder={t("address")}
+                        placeholder={t("addressRequiredHint")}
                         onChange={handleInputChange}
                         className={iconInputClass}
+                        autoComplete="street-address"
+                        required
+                        minLength={5}
                       />
                     </div>
                   </Field>
@@ -665,6 +839,7 @@ function SignupScreen() {
                 )}
               </button>
             </form>
+            ) : null}
           </div>
         </div>
       </main>
